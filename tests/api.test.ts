@@ -2,6 +2,7 @@ import { describe, expect, it, vi, beforeEach } from 'vitest';
 import { buildApp } from '../src/app.js';
 import { assertNoSensitiveFinancialData, sanitizeText } from '../src/lib/security.js';
 import { AppError } from '../src/lib/errors.js';
+import { createPostSchema, listPostsQuerySchema } from '../src/schemas/posts.schema.js';
 
 vi.mock('../src/lib/mongo.js', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../src/lib/mongo.js')>();
@@ -104,5 +105,40 @@ describe('API Endpoints & Authorization', () => {
     });
     expect(res.statusCode).toBe(400);
     expect(res.json().error.code).toBe('VALIDATION_ERROR');
+  });
+});
+
+describe('Exchange Section Validation & Contracts', () => {
+  it('accepts exchange_offer and exchange_request with exchange_for', () => {
+    const offer = createPostSchema.parse({
+      post_type: 'exchange_offer',
+      donation_type: 'item',
+      category_id: 'books',
+      title: 'HSC Physics Books for Exchange',
+      description: 'Clean set of HSC Physics 1st and 2nd paper books available for swap.',
+      exchange_for: 'HSC Chemistry 2nd paper or study lamp',
+      location_city: 'Dhaka',
+    });
+    expect(offer.post_type).toBe('exchange_offer');
+    expect(offer.exchange_for).toBe('HSC Chemistry 2nd paper or study lamp');
+
+    const req = createPostSchema.parse({
+      post_type: 'exchange_request',
+      donation_type: 'item',
+      category_id: 'electronics',
+      title: 'Need Scientific Calculator, Can Exchange Desk Lamp',
+      description: 'Looking for a Casio fx-991EX calculator for university exams.',
+      exchange_for: 'Rechargeable LED desk lamp',
+      location_city: 'Chattogram',
+    });
+    expect(req.post_type).toBe('exchange_request');
+  });
+
+  it('supports separating donation and exchange sections in list query', () => {
+    const qDonation = listPostsQuerySchema.parse({ section: 'donation' });
+    const qExchange = listPostsQuerySchema.parse({ section: 'exchange', post_type: 'exchange' });
+    expect(qDonation.section).toBe('donation');
+    expect(qExchange.section).toBe('exchange');
+    expect(qExchange.post_type).toBe('exchange');
   });
 });

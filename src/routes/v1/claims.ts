@@ -42,7 +42,12 @@ export async function claimRoutes(app: FastifyInstance): Promise<void> {
         throw new AppError(409, 'CONFLICT', 'You already have an active offer or request on this post');
       }
 
-      const claimType = post.post_type === 'help_request' ? 'offer_to_donate' : 'request_item';
+      const claimType =
+        post.post_type === 'exchange_offer' || post.post_type === 'exchange_request'
+          ? 'offer_to_exchange'
+          : post.post_type === 'help_request'
+            ? 'offer_to_donate'
+            : 'request_item';
       const now = new Date().toISOString();
       const claim = {
         id: newId(),
@@ -64,7 +69,12 @@ export async function claimRoutes(app: FastifyInstance): Promise<void> {
       await createNotification({
         userId: String(post.author_id),
         type: claimType === 'offer_to_donate' ? 'new_offer' : 'new_request',
-        title: claimType === 'offer_to_donate' ? 'New donation offer received' : 'New item request received',
+        title:
+          claimType === 'offer_to_exchange'
+            ? 'New exchange proposal received'
+            : claimType === 'offer_to_donate'
+              ? 'New donation offer received'
+              : 'New item request received',
         body: `${request.authUser!.full_name} responded to "${String(post.title)}".`,
         link: `/posts/${postId}`,
       });
@@ -271,8 +281,8 @@ export async function claimRoutes(app: FastifyInstance): Promise<void> {
       }
 
       const isUserDonor =
-        (post.post_type === 'donation_offer' && isOwner) ||
-        (post.post_type === 'help_request' && isClaimant);
+        ((post.post_type === 'donation_offer' || post.post_type === 'exchange_offer') && isOwner) ||
+        ((post.post_type === 'help_request' || post.post_type === 'exchange_request') && isClaimant);
 
       const alreadyConfirmed = isUserDonor
         ? Boolean(claim.donor_confirmed_handover)

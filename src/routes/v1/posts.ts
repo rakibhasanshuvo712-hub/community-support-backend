@@ -66,7 +66,15 @@ export async function postRoutes(app: FastifyInstance): Promise<void> {
       const filter: Record<string, unknown> = {
         status: query.status ? query.status : { $in: ['active', 'fulfilled'] },
       };
-      if (query.post_type) filter.post_type = query.post_type;
+      if (query.post_type === 'exchange') {
+        filter.post_type = { $in: ['exchange_offer', 'exchange_request'] };
+      } else if (query.post_type) {
+        filter.post_type = query.post_type;
+      } else if (query.section === 'exchange') {
+        filter.post_type = { $in: ['exchange_offer', 'exchange_request'] };
+      } else if (query.section === 'donation') {
+        filter.post_type = { $in: ['donation_offer', 'help_request'] };
+      }
       if (query.donation_type) filter.donation_type = query.donation_type;
       if (query.urgency) filter.urgency = query.urgency;
       if (query.category_id) filter.category_id = query.category_id;
@@ -204,6 +212,7 @@ export async function postRoutes(app: FastifyInstance): Promise<void> {
       assertNoSensitiveFinancialData(
         body.title,
         body.description,
+        body.exchange_for,
         body.exact_handover_address,
         body.contact_note
       );
@@ -234,6 +243,7 @@ export async function postRoutes(app: FastifyInstance): Promise<void> {
         category_id: body.category_id,
         title: sanitizeText(body.title),
         description: sanitizeText(body.description),
+        exchange_for: body.exchange_for ? sanitizeText(body.exchange_for) : null,
         quantity: body.quantity ?? null,
         unit: body.unit ? sanitizeText(body.unit) : null,
         amount: body.amount ?? null,
@@ -383,6 +393,7 @@ export async function postRoutes(app: FastifyInstance): Promise<void> {
       assertNoSensitiveFinancialData(
         body.title,
         body.description,
+        body.exchange_for,
         body.exact_handover_address,
         body.contact_note
       );

@@ -1,11 +1,12 @@
 import { z } from 'zod';
 
 export const createPostSchema = z.object({
-  post_type: z.enum(['donation_offer', 'help_request']),
+  post_type: z.enum(['donation_offer', 'help_request', 'exchange_offer', 'exchange_request']),
   donation_type: z.enum(['money', 'item', 'service']),
   category_id: z.string().trim().min(1).max(128),
   title: z.string().trim().min(5).max(180),
   description: z.string().trim().min(10).max(5000),
+  exchange_for: z.string().trim().max(200).nullable().optional(),
   quantity: z.coerce.number().positive().nullable().optional(),
   unit: z.string().trim().max(40).nullable().optional(),
   amount: z.coerce.number().positive().nullable().optional(),
@@ -23,6 +24,7 @@ export const createPostSchema = z.object({
 export const updatePostSchema = z.object({
   title: z.string().trim().min(5).max(180).optional(),
   description: z.string().trim().min(10).max(5000).optional(),
+  exchange_for: z.string().trim().max(200).nullable().optional(),
   quantity: z.coerce.number().positive().nullable().optional(),
   unit: z.string().trim().max(40).nullable().optional(),
   amount: z.coerce.number().positive().nullable().optional(),
@@ -41,7 +43,8 @@ export const listPostsQuerySchema = z.object({
   q: z.string().trim().max(120).optional(),
   category_id: z.string().trim().min(1).max(128).optional(),
   category_slug: z.string().trim().max(60).optional(),
-  post_type: z.enum(['donation_offer', 'help_request']).optional(),
+  post_type: z.enum(['donation_offer', 'help_request', 'exchange_offer', 'exchange_request', 'exchange']).optional(),
+  section: z.enum(['donation', 'exchange']).optional(),
   donation_type: z.enum(['money', 'item', 'service']).optional(),
   urgency: z.enum(['low', 'medium', 'high', 'critical']).optional(),
   city: z.string().trim().max(100).optional(),
