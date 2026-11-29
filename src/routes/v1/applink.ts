@@ -6,7 +6,7 @@ import {
   getApplinkTransportMode,
   redactApplinkForLog,
 } from '../../integrations/applink/config.js';
-import { requestOtp, unregisterSubscriber, verifyOtp } from '../../integrations/applink/services.js';
+import { registerSubscriber, requestOtp, unregisterSubscriber, verifyOtp } from '../../integrations/applink/services.js';
 import { ApplinkError } from '../../integrations/applink/statusCodes.js';
 import { getDb, newId } from '../../lib/mongo.js';
 import { AppError } from '../../lib/errors.js';
@@ -82,6 +82,7 @@ export async function applinkRoutes(app: FastifyInstance): Promise<void> {
       const cfg = getApplinkConfig();
       const smsMode = getApplinkTransportMode(cfg.urls.smsSend);
       const otpMode = getApplinkTransportMode(cfg.urls.otpRequest);
+      const subMode = getApplinkTransportMode(cfg.urls.subscriptionSend);
 
       const db = await getDb();
       const binding = await db.collection('applink_subscriber_bindings').findOne(
@@ -101,9 +102,11 @@ export async function applinkRoutes(app: FastifyInstance): Promise<void> {
       return {
         features_enabled: cfg.featuresEnabled,
         otp_enabled: cfg.otpEnabled,
+        subscription_enabled: Boolean(cfg.featuresEnabled && cfg.urls.subscriptionSend),
         delivery_reports_enabled: cfg.deliveryReportsEnabled,
         sms_transport_mode: smsMode,
         otp_transport_mode: otpMode,
+        subscription_transport_mode: subMode,
         binding: binding
           ? {
               masked_msisdn: maskTelAddress(String(binding.normalized_msisdn)),
@@ -538,6 +541,84 @@ export async function applinkRoutes(app: FastifyInstance): Promise<void> {
         masked_msisdn: maskTelAddress(String(lockedAttempt.normalized_msisdn)),
         subscription_status: subscriptionStatus,
       };
+    }
+  );
+
+  app.post(
+    '/binding/subscribe',
+    {
+      preHandler: [authenticate],
+      schema: {
+        tags: ['Applink Subscription'],
+        summary: 'Subscribe a Banglalink phone number via Applink Subscription API (action=1)',
+      },
+    },
+    async (request, reply) => {
+      const cfg = getApplinkConfig();
+      if (!cfg.featuresEnabled || !cfg.urls.subscriptionSend) {
+        throw new AppError(
+          503,
+          'SERVICE_UNAVAILABLE',
+          'Applink subscription service is currently disabled.'
+        );
+      }
+
+      const subMode = getApplinkTransportMode(cfg.urls.subscriptionSend);
+      if (subMode === 'disabled') {
+        throw new AppError(503, 'SERVICE_UNAVAILABLE', 'Applink subscription endpoint is disabled');
+      }
+
+      const body = otpRequestBodySchema.parse(request.body);
+      const normalizedMsisdn = toTelAddress(body.phone);
+      const userId = request.authUser!.id;
+
+      let subResp;
+      try {
+        subResp = await registerSubscriber(normalizedMsisdn);
+      } catch (err) {
+        if (err instanceof ApplinkError) {
+          throw new AppError(
+            400,
+            'BAD_REQUEST',
+            `Subscription failed (${err.statusCode}): ${err.statusDetail}`
+          );
+        }
+        throw err;
+      }
+
+      const subscriptionStatus = String(subResp.subscriptionStatus || 'REGISTERED');
+      const now = new Date().toISOString();
+      const db = await getDb();
+
+      await db.collection('applink_subscriber_bindings').updateOne(
+        { user_id: userId },
+        {
+          $set: {
+            user_id: userId,
+            normalized_msisdn: normalizedMsisdn,
+            subscriber_id: normalizedMsisdn,
+            subscription_status: subscriptionStatus,
+            binding_mode: subMode,
+            consent_wording: body.consent_wording,
+            consent_channel: 'web_subscription',
+            consented_at: now,
+            last_confirmed_at: now,
+            updated_at: now,
+          },
+          $setOnInsert: {
+            id: newId(),
+            created_at: now,
+          },
+        },
+        { upsert: true }
+      );
+
+      return reply.status(201).send({
+        subscribed: true,
+        demo_mode: subMode === 'mock',
+        masked_msisdn: maskTelAddress(normalizedMsisdn),
+        subscription_status: subscriptionStatus,
+      });
     }
   );
 

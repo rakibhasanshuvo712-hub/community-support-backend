@@ -106,6 +106,14 @@ export async function verifyOtp(referenceNo: string, otp: string): Promise<OtpVe
   });
 }
 
+export async function registerSubscriber(subscriberId: string): Promise<SubscriptionResponse> {
+  const cfg = getApplinkConfig();
+  return postApplink<SubscriptionResponse>('subscription-register', cfg.urls.subscriptionSend, {
+    subscriberId: toTelAddress(subscriberId),
+    action: '1',
+  });
+}
+
 export async function unregisterSubscriber(subscriberId: string): Promise<SubscriptionResponse> {
   const cfg = getApplinkConfig();
   return postApplink<SubscriptionResponse>('subscription-unregister', cfg.urls.subscriptionSend, {

@@ -24,9 +24,15 @@ interface OutboxRow {
 const CLAIM_ACCEPTED_TEMPLATE =
   'Sahayata: Your request was accepted. Open your dashboard to coordinate handover.';
 
-export async function enqueueAndDispatchClaimAcceptedSms(params: {
-  claimId: string;
+const POST_CREATED_TEMPLATE =
+  'Sahayata: Your post is now live. Check your dashboard for community responses.';
+
+async function enqueueAndDispatchTemplateSms(params: {
+  businessEventKey: string;
   recipientUserId: string;
+  claimId?: string | null;
+  postId?: string | null;
+  messageBody: string;
 }): Promise<{ outboxId?: string; status: string }> {
   try {
     const cfg = getApplinkConfig();
@@ -56,19 +62,19 @@ export async function enqueueAndDispatchClaimAcceptedSms(params: {
       return { status: 'mode_mismatch' };
     }
 
-    const eventKey = `claim_accepted:${params.claimId}`;
     const outboxId = newId();
     const now = new Date().toISOString();
 
     try {
       await db.collection('applink_sms_outbox').insertOne({
         id: outboxId,
-        business_event_key: eventKey,
+        business_event_key: params.businessEventKey,
         recipient_user_id: params.recipientUserId,
-        claim_id: params.claimId,
+        claim_id: params.claimId ?? null,
+        post_id: params.postId ?? null,
         subscriber_id: String(binding.subscriber_id),
         transport_mode: transportMode,
-        message_body: CLAIM_ACCEPTED_TEMPLATE,
+        message_body: params.messageBody,
         status: 'queued',
         attempts: 0,
         max_attempts: 3,
@@ -92,9 +98,33 @@ export async function enqueueAndDispatchClaimAcceptedSms(params: {
     const finalStatus = await dispatchOutboxRow(outboxId);
     return { outboxId, status: finalStatus };
   } catch (err) {
-    console.error('Claim-accepted SMS enqueue/dispatch error:', err instanceof Error ? err.message : err);
+    console.error('Applink SMS enqueue/dispatch error:', err instanceof Error ? err.message : err);
     return { status: 'error' };
   }
+}
+
+export async function enqueueAndDispatchClaimAcceptedSms(params: {
+  claimId: string;
+  recipientUserId: string;
+}): Promise<{ outboxId?: string; status: string }> {
+  return enqueueAndDispatchTemplateSms({
+    businessEventKey: `claim_accepted:${params.claimId}`,
+    recipientUserId: params.recipientUserId,
+    claimId: params.claimId,
+    messageBody: CLAIM_ACCEPTED_TEMPLATE,
+  });
+}
+
+export async function enqueueAndDispatchPostCreatedSms(params: {
+  postId: string;
+  authorId: string;
+}): Promise<{ outboxId?: string; status: string }> {
+  return enqueueAndDispatchTemplateSms({
+    businessEventKey: `post_created:${params.postId}`,
+    recipientUserId: params.authorId,
+    postId: params.postId,
+    messageBody: POST_CREATED_TEMPLATE,
+  });
 }
 
 export async function dispatchOutboxRow(outboxId: string): Promise<SmsOutboxStatus> {

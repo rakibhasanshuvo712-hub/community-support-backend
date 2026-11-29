@@ -10,6 +10,7 @@ import {
   updatePostSchema,
 } from '../../schemas/posts.schema.js';
 import { createNotification } from '../../services/notifications.service.js';
+import { enqueueAndDispatchPostCreatedSms } from '../../services/applinkSms.service.js';
 
 const ALLOWED_IMAGE_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp']);
 const ALLOWED_DOC_TYPES = new Set(['application/pdf', 'image/jpeg', 'image/png', 'image/webp']);
@@ -260,6 +261,7 @@ export async function postRoutes(app: FastifyInstance): Promise<void> {
       };
 
       await db.collection('posts').insertOne({ ...post });
+      await enqueueAndDispatchPostCreatedSms({ postId, authorId: userId });
 
       if (body.exact_handover_address || body.contact_phone || body.contact_note) {
         await db.collection('post_private_details').insertOne({

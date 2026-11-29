@@ -2,7 +2,7 @@ import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';
 import { toTelAddress, maskTelAddress } from '../src/integrations/applink/address.js';
 import { classifyApplinkCode, ApplinkError } from '../src/integrations/applink/statusCodes.js';
 import { isApplinkUrlLocalMock, getApplinkTransportMode, redactApplinkForLog } from '../src/integrations/applink/config.js';
-import { sendSms } from '../src/integrations/applink/services.js';
+import { sendSms, registerSubscriber, unregisterSubscriber } from '../src/integrations/applink/services.js';
 import { env } from '../src/config/env.js';
 import { buildApp } from '../src/app.js';
 
@@ -176,13 +176,57 @@ describe('Applink Callback & OTP Gate Endpoints', () => {
     expect(res.json()).toEqual({ statusCode: 'S1000', statusDetail: 'Success' });
   });
 
-  it('rejects unauthenticated OTP binding requests with 401', async () => {
+  it('rejects unauthenticated OTP and subscription binding requests with 401', async () => {
     const app = await buildApp();
-    const res = await app.inject({
+    const resOtp = await app.inject({
       method: 'POST',
       url: '/api/v1/applink/binding/otp/request',
       payload: { phone: '01959979376', consent: true, consent_wording: 'I agree to receive SMS' },
     });
-    expect(res.statusCode).toBe(401);
+    expect(resOtp.statusCode).toBe(401);
+
+    const resSub = await app.inject({
+      method: 'POST',
+      url: '/api/v1/applink/binding/subscribe',
+      payload: { phone: '01959979376', consent: true, consent_wording: 'I agree to subscribe' },
+    });
+    expect(resSub.statusCode).toBe(401);
+  });
+
+  it('registerSubscriber sends action=1 and unregisterSubscriber sends action=0', async () => {
+    const origFetch = globalThis.fetch;
+    env.APPLINK_APP_ID = 'APP_XXXXXX';
+    env.APPLINK_PASSWORD = 'local-test-only';
+    env.APPLINK_SUBSCRIPTION_SEND_URL = 'http://127.0.0.1:8089/subscription/send';
+
+    const fetchMock = vi.fn().mockImplementation(() =>
+      Promise.resolve(
+        new Response(
+          JSON.stringify({ statusCode: 'S1000', statusDetail: 'Success', subscriptionStatus: 'REGISTERED' }),
+          {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          }
+        )
+      )
+    );
+    globalThis.fetch = fetchMock;
+
+    try {
+      await registerSubscriber('01959979376');
+      const req1 = JSON.parse(String(fetchMock.mock.calls[0]?.[1]?.body));
+      expect(req1.action).toBe('1');
+      expect(req1.subscriberId).toBe('tel:8801959979376');
+
+      await unregisterSubscriber('01959979376');
+      const req2 = JSON.parse(String(fetchMock.mock.calls[1]?.[1]?.body));
+      expect(req2.action).toBe('0');
+      expect(req2.subscriberId).toBe('tel:8801959979376');
+    } finally {
+      globalThis.fetch = origFetch;
+      env.APPLINK_SUBSCRIPTION_SEND_URL = '';
+      env.APPLINK_APP_ID = '';
+      env.APPLINK_PASSWORD = '';
+    }
   });
 });
